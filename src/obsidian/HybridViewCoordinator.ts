@@ -6,11 +6,13 @@ import { PageSceneSerializer } from "../pagescene/PageSceneSerializer";
 import { SceneBuilder } from "../pagescene/SceneBuilder";
 import { MarkdownProjector } from "../projection/MarkdownProjector";
 import { OneNoteItemView, VIEW_TYPE_ONENOTE_SPATIAL } from "./OneNoteItemView";
+import { collectFilesByFolderPath, ensureFolderPath, upsertVaultTextFile } from "./VaultFileUtils";
 
 export class HybridViewCoordinator {
   constructor(
     private app: App,
-    private contextManager: PageContextManager = PageContextManager.getInstance()
+    private contextManager: PageContextManager = PageContextManager.getInstance(),
+    private getRootImportFolder: () => string = () => "OneNote2Obsidian"
   ) {}
 
   /**
@@ -102,9 +104,9 @@ export class HybridViewCoordinator {
         }
       }
 
-      // Fast in-memory check across all vault files by filename or suffix
-      const files = vault.getFiles();
-      const matchingFile = files.find(
+      // Scoped search inside configured import folder (avoids global vault.getFiles() enumeration)
+      const scopedFiles = collectFilesByFolderPath(vault, this.getRootImportFolder());
+      const matchingFile = scopedFiles.find(
         (f) =>
           f.name === cleanHint ||
           f.path === cleanHint ||
@@ -166,13 +168,13 @@ export class HybridViewCoordinator {
       }
     }
 
-    // 5. Vault-wide search strictly when a specific pageId is requested
+    // 5. Folder-scoped search strictly when a specific pageId is requested
     if (!pageId) {
       return null;
     }
 
-    const files = vault.getFiles();
-    const sidecars = files.filter((f) => f.name.endsWith(".onecanvas.json"));
+    const scopedFiles = collectFilesByFolderPath(vault, this.getRootImportFolder());
+    const sidecars = scopedFiles.filter((f) => f.name.endsWith(".onecanvas.json"));
 
     // Fast check by filename or pageId substring
     for (const sc of sidecars) {
@@ -373,19 +375,9 @@ export class HybridViewCoordinator {
     const targetFolder = options.folder ? normalizePath(options.folder) : "OneNote2Obsidian";
     const vault = this.app.vault;
 
-    // 1. Ensure target folder exists if not root
+    // 1. Ensure target folder exists if not root (high-level Vault API)
     if (targetFolder && targetFolder !== "/" && targetFolder !== ".") {
-      const parts = targetFolder.split("/").filter(Boolean);
-      let cur = "";
-      for (const part of parts) {
-        cur = cur ? `${cur}/${part}` : part;
-        if (vault.adapter && typeof vault.adapter.exists === "function") {
-          const exists = await vault.adapter.exists(cur);
-          if (!exists) {
-            await vault.adapter.mkdir(cur);
-          }
-        }
-      }
+      await ensureFolderPath(vault, targetFolder);
     }
 
     // 2. Determine unique collision-free title and paths
@@ -404,12 +396,6 @@ export class HybridViewCoordinator {
 
     let paths = getPaths(candidateTitle);
     while (
-      (vault.adapter &&
-        typeof vault.adapter.exists === "function" &&
-        (await vault.adapter.exists(paths.mdPath))) ||
-      (vault.adapter &&
-        typeof vault.adapter.exists === "function" &&
-        (await vault.adapter.exists(paths.sidecarPath))) ||
       vault.getAbstractFileByPath(paths.mdPath) ||
       vault.getAbstractFileByPath(paths.sidecarPath)
     ) {
@@ -442,14 +428,9 @@ export class HybridViewCoordinator {
       includeFrontmatter: true,
     });
 
-    // 5. Write files to vault
-    if (vault.adapter && typeof vault.adapter.write === "function") {
-      await vault.adapter.write(paths.mdPath, markdown);
-      await vault.adapter.write(paths.sidecarPath, sidecarJson);
-    } else if (typeof (vault as any).create === "function") {
-      await (vault as any).create(paths.mdPath, markdown);
-      await (vault as any).create(paths.sidecarPath, sidecarJson);
-    }
+    // 5. Write files to vault via official Vault API
+    await upsertVaultTextFile(vault, paths.mdPath, markdown);
+    await upsertVaultTextFile(vault, paths.sidecarPath, sidecarJson);
 
     // 6. Register in PageContextManager
     this.contextManager.registerPage({

@@ -46,7 +46,6 @@ scratch/
 temp/
 vaults/
 docs/opensource/
-tests/
 
 # Secrets, Environment & Credentials
 .env

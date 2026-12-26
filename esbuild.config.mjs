@@ -1,4 +1,5 @@
 import esbuild from "esbuild";
+import path from "node:path";
 import process from "process";
 import { builtinModules } from "node:module";
 
@@ -8,6 +9,100 @@ If you want to view the source, please visit the github repository of this plugi
 */
 `;
 
+/**
+ * Ensures PixiJS v8 bundles cleanly with zero `new Function()` dynamic code execution
+ * and zero `fetch()` network references by wiring its official `pixi.js/unsafe-eval`
+ * CSP-safe polyfills at build time.
+ */
+const pixiCspSafePlugin = {
+  name: "pixi-csp-safe",
+  setup(build) {
+    build.onLoad(
+      { filter: /[\\/]pixi\.js[\\/]lib[\\/]utils[\\/]browser[\\/]unsafeEvalSupported\.mjs$/ },
+      () => ({
+        contents: `export function unsafeEvalSupported() { return false; }\n`,
+        loader: "js",
+      })
+    );
+
+    build.onLoad(
+      {
+        filter:
+          /[\\/]pixi\.js[\\/]lib[\\/]rendering[\\/]renderers[\\/]gl[\\/]shader[\\/]GenerateShaderSyncCode\.mjs$/,
+      },
+      (args) => ({
+        contents: `export { generateShaderSyncPolyfill as generateShaderSyncCode } from "../../../../unsafe-eval/shader/generateShaderSyncPolyfill.mjs";\n`,
+        resolveDir: path.dirname(args.path),
+        loader: "js",
+      })
+    );
+
+    build.onLoad(
+      {
+        filter:
+          /[\\/]pixi\.js[\\/]lib[\\/]rendering[\\/]renderers[\\/]gl[\\/]shader[\\/]utils[\\/]generateUniformsSync\.mjs$/,
+      },
+      (args) => ({
+        contents: `export { generateUniformsSyncPolyfill as generateUniformsSync } from "../../../../../unsafe-eval/uniforms/generateUniformsSyncPolyfill.mjs";\n`,
+        resolveDir: path.dirname(args.path),
+        loader: "js",
+      })
+    );
+
+    build.onLoad(
+      {
+        filter:
+          /[\\/]pixi\.js[\\/]lib[\\/]rendering[\\/]renderers[\\/]shared[\\/]shader[\\/]utils[\\/]compileBufferSync\.mjs$/,
+      },
+      () => ({
+        contents: `export function compileBufferSync() { return () => {}; }\n`,
+        loader: "js",
+      })
+    );
+
+    build.onLoad(
+      {
+        filter:
+          /[\\/]pixi\.js[\\/]lib[\\/]scene[\\/]particle-container[\\/]shared[\\/]utils[\\/]generateParticleUpdateFunction\.mjs$/,
+      },
+      (args) => ({
+        contents: `export { generateParticleUpdatePolyfill as generateParticleUpdateFunction } from "../../../../unsafe-eval/particle/generateParticleUpdatePolyfill.mjs";\n`,
+        resolveDir: path.dirname(args.path),
+        loader: "js",
+      })
+    );
+
+    build.onLoad(
+      {
+        filter: /[\\/]pixi\.js[\\/]lib[\\/]environment-browser[\\/]BrowserAdapter\.mjs$/,
+      },
+      () => ({
+        contents: `const BrowserAdapter = {
+  createCanvas: (width, height) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    return canvas;
+  },
+  createImage: () => new Image(),
+  getCanvasRenderingContext2D: () => CanvasRenderingContext2D,
+  getWebGLRenderingContext: () => WebGLRenderingContext,
+  getNavigator: () => navigator,
+  getBaseUrl: () => document.baseURI ?? window.location.href,
+  getFontFaceSet: () => document.fonts,
+  fetch: () => Promise.reject(new Error("Network fetch disabled in offline spatial engine")),
+  parseXML: (xml) => {
+    const parser = new DOMParser();
+    return parser.parseFromString(xml, "text/xml");
+  },
+};
+export { BrowserAdapter };\n`,
+        loader: "js",
+      })
+    );
+  },
+};
+
 const prod = process.argv[2] === "production";
 
 const context = await esbuild.context({
@@ -16,6 +111,7 @@ const context = await esbuild.context({
   },
   entryPoints: ["src/index.ts"],
   bundle: true,
+  plugins: [pixiCspSafePlugin],
   external: [
     "obsidian",
     "electron",

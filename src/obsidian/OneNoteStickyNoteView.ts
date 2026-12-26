@@ -574,58 +574,7 @@ export class OneNoteStickyNoteView extends ItemView {
     });
   }
 
-  /**
-   * Safely retrieves the Electron BrowserWindow for this specific popout window.
-   * STRICTLY returns null if this view is inside the main Obsidian window, preventing
-   * any accidental manipulation of the main application window.
-   */
-  private getPopoutBrowserWindow(): any {
-    const doc = this.contentEl.ownerDocument;
-    const childWin = doc?.defaultView;
-    // If not in a popout window context, NEVER return a BrowserWindow
-    if (!childWin || childWin === window || doc === document) {
-      return null;
-    }
-
-    try {
-      // Safe check for electron remote without filesystem crawling
-      const electron = typeof window !== "undefined" ? (window as any).require?.("electron") : null;
-      if (electron?.remote?.BrowserWindow) {
-        const allWins = electron.remote.BrowserWindow.getAllWindows();
-        const mainWin = electron.remote.getCurrentWindow?.();
-
-        // Filter out the main Obsidian window immediately
-        const popoutWins = allWins.filter((bw: any) => !mainWin || bw.id !== mainWin.id);
-        if (popoutWins.length === 0) return null;
-
-        // Match by unique noteId in document/window title if present
-        if (this.noteId) {
-          const match = popoutWins.find((bw: any) => {
-            const title = bw.getTitle?.() || "";
-            return title.includes(this.noteId);
-          });
-          if (match) return match;
-        }
-
-        // If exactly one non-main popout window exists, use it
-        if (popoutWins.length === 1) {
-          return popoutWins[0];
-        }
-      }
-    } catch {
-      // Non-electron/fallback
-    }
-    return null;
-  }
-
   public minimizeWindow(): void {
-    try {
-      const popoutBW = this.getPopoutBrowserWindow();
-      if (popoutBW?.minimize) {
-        popoutBW.minimize();
-        return;
-      }
-    } catch {}
     this.toggleCompactMinimize();
   }
 
@@ -674,12 +623,6 @@ export class OneNoteStickyNoteView extends ItemView {
       this.pinBtnEl.setAttribute("aria-label", STICKY_NOTE_ACCESSIBILITY_STRINGS.PIN_IN_FRONT);
       this.rootContainerEl.style.zIndex = `${FLOATING_WINDOW_METRICS.BASE_Z_INDEX}`;
     }
-
-    // Only set always-on-top on the specific popout window, NEVER on the main Obsidian window!
-    const popoutBW = this.getPopoutBrowserWindow();
-    if (popoutBW?.setAlwaysOnTop) {
-      popoutBW.setAlwaysOnTop(this.isPinned, "screen-saver");
-    }
   }
 
   public applyOpacity(val: number): void {
@@ -690,14 +633,6 @@ export class OneNoteStickyNoteView extends ItemView {
       this.rootContainerEl.classList.add("onenote-sticky-backdrop-blur");
     } else {
       this.rootContainerEl.classList.remove("onenote-sticky-backdrop-blur");
-    }
-
-    // Apply OS-level window opacity strictly to the child popout window (never main Obsidian window)
-    const popoutBW = this.getPopoutBrowserWindow();
-    if (popoutBW && typeof popoutBW.setOpacity === "function") {
-      try {
-        popoutBW.setOpacity(clampedVal);
-      } catch {}
     }
   }
 

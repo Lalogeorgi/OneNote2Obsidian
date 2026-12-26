@@ -40,12 +40,13 @@
   display: none !important;
 }
 
-/* Generic visibility utility */
-.is-hidden,
-.view-header.is-hidden,
-.workspace-tab-header-container.is-hidden,
-.titlebar.is-hidden,
-.titlebar-button-container.is-hidden {
+/* Scoped visibility utilities (never leak global .is-hidden to Obsidian core) */
+.onenote-spatial-view-root .is-hidden,
+.onenote-spatial-leaf .is-hidden,
+.onenote-sticky-popout-leaf-container .is-hidden,
+.onenote-sticky-hub-modal .is-hidden,
+.onenote-ribbon-bar .is-hidden,
+.onenote-header-hidden.is-hidden {
   display: none !important;
 }
 
@@ -4053,11 +4054,10 @@ body.mod-popout:has(.onenote-sticky-popout-leaf-container) .titlebar-button-cont
   border-top: 1px solid var(--background-modifier-border);
 }
 
-/* 9. Native Popout Window & OS Dragging */
+/* 9. Native Popout Window & OS Dragging (strictly scoped to On2Od sticky popouts) */
 .workspace-leaf.mod-popout:has(.onenote-sticky-popout-leaf-container) .view-header,
 .workspace-tabs:has(.onenote-sticky-popout-leaf-container) .workspace-tab-header-container,
-.workspace-leaf:has(.onenote-sticky-popout-leaf-container) .workspace-leaf-header,
-.workspace-leaf.mod-popout .view-header {
+.workspace-leaf:has(.onenote-sticky-popout-leaf-container) .workspace-leaf-header {
   display: none !important;
 }
 

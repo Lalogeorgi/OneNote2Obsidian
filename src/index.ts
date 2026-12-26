@@ -1,4 +1,4 @@
-import { Menu, normalizePath, Notice, Plugin, TFile, WorkspaceLeaf } from "obsidian";
+import { Menu, Notice, Plugin, TFile, WorkspaceLeaf } from "obsidian";
 import { DiagnosticCode } from "./diagnostics/DiagnosticTypes";
 import { logger } from "./diagnostics/Logger";
 import { OneNoteItemView, VIEW_TYPE_ONENOTE_SPATIAL } from "./obsidian/OneNoteItemView";
@@ -6,6 +6,8 @@ import { ImportProgressModal } from "./obsidian/ImportProgressModal";
 import { ProgressReporter, ProgressStage } from "./parser/Progress";
 import { HybridViewCoordinator } from "./obsidian/HybridViewCoordinator";
 import { PageContextManager } from "./context/PageContextManager";
+import { KnowledgeObjectManager } from "./knowledge/KnowledgeObjectManager";
+import { SpatialClipboard } from "./editor/clipboard/SpatialClipboard";
 import { DEFAULT_SETTINGS, OneNotePluginSettings } from "./settings/OneNoteSettings";
 import { OneNoteSettingsTab } from "./settings/OneNoteSettingsTab";
 import { FloatingStickyNoteManager } from "./obsidian/FloatingStickyNoteManager";
@@ -21,6 +23,7 @@ import { StickyNotesHubModal } from "./obsidian/StickyNotesHubModal";
 import { StickyNoteUtils } from "./model/StickyNoteUtils";
 import { PagePropertiesModal } from "./obsidian/modal/PagePropertiesModal";
 import { FrontmatterManager } from "./obsidian/frontmatter/FrontmatterManager";
+import { upsertVaultBinaryFile, upsertVaultTextFile } from "./obsidian/VaultFileUtils";
 
 export * from "./model";
 export * from "./geometry";
@@ -54,7 +57,11 @@ export default class OneNotePlugin extends Plugin {
     await this.loadSettings();
 
     // 2. Initialize Hybrid Coordinator
-    this.coordinator = new HybridViewCoordinator(this.app, this.contextManager);
+    this.coordinator = new HybridViewCoordinator(
+      this.app,
+      this.contextManager,
+      () => this.settings.rootImportFolder || "OneNote2Obsidian"
+    );
 
     // 3. Register Settings Tab
     this.addSettingTab(new OneNoteSettingsTab(this.app, this));
@@ -197,9 +204,8 @@ export default class OneNotePlugin extends Plugin {
     this.addCommand({
       id: "onenote-open-sticky-notes-hub",
       name: "Open Sticky Notes Hub (Notes List)",
-      hotkeys: [{ modifiers: ["Mod"], key: "h" }],
       callback: () => {
-        new StickyNotesHubModal(this.app).open();
+        new StickyNotesHubModal(this.app, this.settings.rootImportFolder).open();
       },
     });
 
@@ -207,14 +213,13 @@ export default class OneNotePlugin extends Plugin {
       id: "onenote-notes-list",
       name: "Notes list",
       callback: () => {
-        new StickyNotesHubModal(this.app).open();
+        new StickyNotesHubModal(this.app, this.settings.rootImportFolder).open();
       },
     });
 
     this.addCommand({
       id: "onenote-new-sticky-note",
       name: "Create New Sticky Note",
-      hotkeys: [{ modifiers: ["Mod"], key: "n" }],
       callback: () => {
         const activeCtx = this.contextManager.getActivePageContext();
         const newNote = StickyNoteUtils.createDefaultStickyNote();
@@ -229,7 +234,6 @@ export default class OneNotePlugin extends Plugin {
     this.addCommand({
       id: "onenote-page-properties",
       name: "View and Edit Page Properties",
-      hotkeys: [{ modifiers: ["Mod", "Shift"], key: "p" }],
       callback: () => {
         const activePageId = this.contextManager.getActivePageId();
         if (activePageId) {
@@ -445,9 +449,13 @@ export default class OneNotePlugin extends Plugin {
     }
   }
 
-  async onunload(): Promise<void> {
-    FloatingStickyNoteManager.getInstance().closeAll();
+  onunload(): void {
+    FloatingStickyNoteManager.getInstance().disposeForUnload();
+    this.contextManager.clear();
+    KnowledgeObjectManager.getInstance().clear();
+    SpatialClipboard.clear();
     logger.info(DiagnosticCode.GENERAL_INFO, "Unloading OneNote Spatial Plugin");
+    logger.clear();
   }
 
   async loadSettings(): Promise<void> {
@@ -579,45 +587,26 @@ export default class OneNotePlugin extends Plugin {
             duplicateStrategy: "overwrite",
           });
 
-          // Write files into Obsidian vault
+          // Write files into Obsidian vault using high-level Vault API (no direct vault.adapter writes)
           const vault = this.app.vault;
           const totalFiles = publishResult.files.length;
           let written = 0;
 
           for (const genFile of publishResult.files) {
             cts.token.throwIfCancelled();
-            const normalized = normalizePath(genFile.path);
-
-            // Ensure parent folders exist
-            const parts = normalized.split("/");
-            if (parts.length > 1) {
-              let currentPath = "";
-              for (let i = 0; i < parts.length - 1; i++) {
-                currentPath = currentPath ? `${currentPath}/${parts[i]}` : parts[i]!;
-                if (!(await vault.adapter.exists(currentPath))) {
-                  await vault.adapter.mkdir(currentPath);
-                }
-              }
-            }
 
             if (typeof genFile.content === "string") {
-              await vault.adapter.write(normalized, genFile.content);
+              await upsertVaultTextFile(vault, genFile.path, genFile.content);
             } else {
-              const buf =
-                genFile.content instanceof Uint8Array
-                  ? genFile.content.buffer.slice(
-                      genFile.content.byteOffset,
-                      genFile.content.byteOffset + genFile.content.byteLength
-                    )
-                  : genFile.content;
-              await vault.adapter.writeBinary(normalized, buf as ArrayBuffer);
+              await upsertVaultBinaryFile(vault, genFile.path, genFile.content);
             }
 
+            const fileName = genFile.path.split("/").pop() || genFile.path;
             written++;
             const pct = 80 + Math.round((written / Math.max(1, totalFiles)) * 19);
             onProgress({
               stage: ProgressStage.PUBLISHING_VAULT,
-              message: `Writing vault file: ${parts[parts.length - 1]}`,
+              message: `Writing vault file: ${fileName}`,
               percent: Math.min(99, pct),
             });
 

@@ -14,6 +14,7 @@ import { StickyNotesHubModal } from "./StickyNotesHubModal";
 import { OneNoteRibbon } from "./ribbon/OneNoteRibbon";
 import { PagePropertiesModal } from "./modal/PagePropertiesModal";
 import { CANVAS_STYLE_DEFAULTS, STICKY_NOTE_METRICS } from "../constants/StickyNoteConstants";
+import { collectFilesByFolderPath } from "./VaultFileUtils";
 
 export const VIEW_TYPE_ONENOTE_SPATIAL = "onenote-spatial-view";
 
@@ -101,10 +102,33 @@ export class OneNoteItemView extends ItemView {
 
     this.renderer.setAssetResolver((assetId: string) => {
       try {
-        const files = this.app.vault.getFiles();
-        const assetFile = files.find((f) => f.name.includes(assetId));
-        if (assetFile) {
-          return this.app.vault.adapter.getResourcePath(assetFile.path);
+        const plugin = this.getPluginInstance();
+        const rootFolder: string = plugin?.settings?.rootImportFolder || "OneNote2Obsidian";
+        const attachFolder: string = plugin?.settings?.attachmentFolder || "attachments";
+        const candidateFolders = new Set<string>([
+          `${rootFolder}/${attachFolder}`,
+          rootFolder,
+          attachFolder,
+        ]);
+
+        // Also include the active page's parent directory if known
+        if (this.activePage) {
+          const ctx = PageContextManager.getInstance().getPageContext(this.activePage.id);
+          const mdPath = ctx?.markdownPath || ctx?.sidecarPath || "";
+          const slashIdx = mdPath.lastIndexOf("/");
+          if (slashIdx > 0) {
+            const parentDir = mdPath.slice(0, slashIdx);
+            candidateFolders.add(`${parentDir}/${attachFolder}`);
+            candidateFolders.add(parentDir);
+          }
+        }
+
+        for (const folderPath of candidateFolders) {
+          const files = collectFilesByFolderPath(this.app.vault, folderPath);
+          const assetFile = files.find((f) => f.name.includes(assetId));
+          if (assetFile) {
+            return this.app.vault.getResourcePath(assetFile);
+          }
         }
       } catch {
         // Fall back to undefined if vault access fails

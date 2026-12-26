@@ -362,6 +362,26 @@ export class FloatingStickyNoteManager {
     }
   }
 
+  /**
+   * Safe teardown for plugin onunload(): flushes saves and cleans up in-DOM overlays,
+   * observers, and references WITHOUT detaching workspace leaves (Obsidian policy).
+   */
+  public disposeForUnload(): void {
+    this.flushPendingSaves();
+    this.activePopoutLeaves.clear();
+    this.activePopoutNotes.clear();
+
+    for (const [, win] of this.activeNotes) {
+      win.unmount();
+    }
+    this.activeNotes.clear();
+
+    if (this.themeObserver) {
+      this.themeObserver.disconnect();
+      this.themeObserver = null;
+    }
+  }
+
   public getActiveNotes(): ReadonlyMap<StickyNoteId, FloatingStickyNoteWindow> {
     return this.activeNotes;
   }

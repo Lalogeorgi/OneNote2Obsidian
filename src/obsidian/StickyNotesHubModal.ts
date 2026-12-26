@@ -13,6 +13,7 @@ import { StickyNoteUtils } from "../model/StickyNoteUtils";
 import { PageSceneSerializer } from "../pagescene/PageSceneSerializer";
 import { FloatingStickyNoteManager } from "./FloatingStickyNoteManager";
 import { setSvgContent } from "../dom/DomUtils";
+import { collectFilesByFolderPath } from "./VaultFileUtils";
 
 export class StickyNotesHubModal extends Modal {
   private searchQuery = "";
@@ -20,7 +21,10 @@ export class StickyNotesHubModal extends Modal {
   private notesGridEl!: HTMLElement;
   private allNotes: CanonicalStickyNote[] = [];
 
-  constructor(app: App) {
+  constructor(
+    app: App,
+    private rootImportFolder = "OneNote2Obsidian"
+  ) {
     super(app);
   }
 
@@ -67,10 +71,11 @@ export class StickyNotesHubModal extends Modal {
       notesMap.set(note.id, note);
     }
 
-    // 4. Also scan vault for any sidecars not yet loaded into PageContextManager
-    if (this.app?.vault && typeof this.app.vault.getFiles === "function") {
+    // 4. Scan configured import folder for sidecars not yet loaded into PageContextManager
+    // (avoids global vault.getFiles() enumeration)
+    if (this.app?.vault) {
       try {
-        const files = this.app.vault.getFiles();
+        const files = collectFilesByFolderPath(this.app.vault, this.rootImportFolder);
         const pendingSidecars: TFile[] = [];
         for (const f of files) {
           if (f.name.endsWith(".onecanvas.json")) {

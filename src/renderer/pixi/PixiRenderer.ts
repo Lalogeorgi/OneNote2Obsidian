@@ -1,3 +1,4 @@
+import "pixi.js/unsafe-eval";
 import { Application } from "pixi.js";
 import { DiagnosticCode } from "../../diagnostics/DiagnosticTypes";
 import { logger } from "../../diagnostics/Logger";

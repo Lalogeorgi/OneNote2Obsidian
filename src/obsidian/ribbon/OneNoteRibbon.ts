@@ -28,6 +28,7 @@ import {
   RIBBON_SVG_ICONS,
 } from "../../constants/RibbonConstants";
 import { setSvgContent, emptyElement } from "../../dom/DomUtils";
+import { InsertLinkModal } from "../modal/InsertLinkModal";
 
 export type RibbonTab = RibbonTabId;
 
@@ -1226,11 +1227,10 @@ export class OneNoteRibbon {
       () => {
         if (this.options.onInsertLink) {
           this.options.onInsertLink();
-        } else {
-          const url = prompt("Enter Note wikilink or web URL (e.g. [[Note Name]] or https://):");
-          if (url) {
+        } else if (this.options.app) {
+          new InsertLinkModal(this.options.app, (url) => {
             document.execCommand("createLink", false, url);
-          }
+          }).open();
         }
       },
       "Insert Link (Ctrl+K)",

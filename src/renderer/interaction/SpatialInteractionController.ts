@@ -657,6 +657,7 @@ export class SpatialInteractionController {
       const dy = curVy * dt;
 
       curVx *= stepFriction;
+      curVy *= stepFriction;
       const current = this.getTransform();
       const rawNext = ViewportManager.panBy(current, dx, dy);
       const next = ViewportManager.clampTopLeftAnchor(rawNext);

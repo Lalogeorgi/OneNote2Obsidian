@@ -15,6 +15,7 @@ export class StructuredLogger {
   private listeners: Set<DiagnosticListener> = new Set();
   private metricListeners: Set<MetricListener> = new Set();
   private maxHistory = 500;
+  public debugMode = false;
 
   private constructor() {}
 
@@ -47,11 +48,13 @@ export class StructuredLogger {
       this.entries.shift();
     }
 
-    // Console formatting
+    // Console formatting (only warn/error emitted unconditionally per Obsidian guidelines)
     const prefix = `[OneNote][${severity.toUpperCase()}][${code}]`;
     switch (severity) {
       case "info":
-        console.info(prefix, message, context ?? "");
+        if (this.debugMode) {
+          console.warn(prefix, message, context ?? "");
+        }
         break;
       case "warning":
         console.warn(prefix, message, context ?? "");
